@@ -13,6 +13,8 @@ Post-v4.0.0
    - ovs-vswitchd:
      * Mirror filters now accept masked fields, e.g. "ip,nw_src=10.0.0.0/24"
        in the "filter" column of the Mirror table.
+     * Bridges can restrict system interfaces to a single configured port
+       with 'other_config:exclusive-system-port'.
    - IPsec:
      * Restricted characters in custom 'ipsec_*' options.  Double quotes are
        not allowed, use '{...}' for values with spaces in Libreswan.

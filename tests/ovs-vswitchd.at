@@ -25,6 +25,56 @@ OVS_APP_EXIT_AND_WAIT([ovsdb-server])
 AT_CLEANUP
 
 
+AT_SETUP([ovs-vswitchd -- exclusive system port])
+OVS_VSWITCHD_START([], [], [=override])
+AT_SKIP_IF([! ovs-vsctl get Open_vSwitch . iface_types | grep -qw system])
+AT_CHECK([ovs-vsctl \
+    add-port br0 uplink0 -- set Interface uplink0 ofport_request=10 -- \
+    add-port br0 uplink1 -- set Interface uplink1 ofport_request=11 -- \
+    add-port br0 local-service -- set Interface local-service type=internal \
+      ofport_request=12])
+
+AT_CHECK([ovs-vsctl get Interface uplink1 ofport], [0], [11
+])
+
+AT_CHECK([ovs-vsctl set Bridge br0 other_config:exclusive-system-port=uplink0])
+AT_CHECK([ovs-vsctl list-ports br0], [0], [local-service
+uplink0
+uplink1
+])
+AT_CHECK([ovs-vsctl get Interface uplink1 ofport], [0], [-1
+])
+AT_CHECK([ovs-vsctl get Interface uplink1 error], [0],
+  ["Excluded by exclusive-system-port"
+])
+AT_CHECK([ovs-ofctl show br0 | grep -F '11(uplink1)'], [1])
+AT_CHECK([ovs-vsctl get Interface local-service ofport], [0], [12
+])
+
+AT_CHECK([ovs-vsctl --no-wait add-port br0 uplink2 -- \
+    set Interface uplink2 ofport_request=13])
+AT_CHECK([ovs-vsctl --timeout=5 wait-until Interface uplink2 ofport=-1])
+AT_CHECK([ovs-ofctl show br0 | grep -F '13(uplink2)'], [1])
+
+AT_CHECK([ovs-vsctl set Bridge br0 other_config:exclusive-system-port=uplink2])
+AT_CHECK([ovs-vsctl get Interface uplink0 ofport], [0], [-1
+])
+AT_CHECK([ovs-vsctl get Interface uplink2 ofport], [0], [13
+])
+
+AT_CHECK([ovs-vsctl set Bridge br0 other_config:exclusive-system-port=missing])
+AT_CHECK([ovs-vsctl get Interface uplink2 ofport], [0], [-1
+])
+
+AT_CHECK([ovs-vsctl remove Bridge br0 other_config exclusive-system-port])
+AT_CHECK([ovs-vsctl get Interface uplink1 ofport], [0], [11
+])
+AT_CHECK([ovs-vsctl get Interface uplink2 ofport], [0], [13
+])
+
+OVS_VSWITCHD_STOP
+AT_CLEANUP
+
 dnl ----------------------------------------------------------------------
 m4_define([OVS_VSCTL_CHECK_RX_PKT], [
 AT_CHECK([ovs-vsctl list int $1 | grep statistics | sed -n 's/^.*\(rx_packets=[[0-9]][[0-9]]*\).*$/\1/p'],[0],

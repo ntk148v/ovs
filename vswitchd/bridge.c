@@ -347,7 +347,8 @@ static struct iface *iface_from_ofp_port(const struct bridge *,
                                          ofp_port_t ofp_port);
 static void iface_set_mac(const struct bridge *, const struct port *, struct iface *);
 static void iface_set_ofport(const struct ovsrec_interface *, ofp_port_t ofport);
-static void iface_clear_db_record(const struct ovsrec_interface *if_cfg, char *errp);
+static void iface_clear_db_record(const struct ovsrec_interface *if_cfg,
+                                  const char *errp);
 static void iface_configure_qos(struct iface *, const struct ovsrec_qos *);
 static void iface_configure_cfm(struct iface *);
 static void iface_refresh_cfm_stats(struct iface *);
@@ -361,6 +362,26 @@ static ofp_port_t iface_pick_ofport(const struct ovsrec_interface *);
 
 
 static void discover_types(const struct ovsrec_open_vswitch *cfg);
+
+static bool
+bridge_port_is_allowed(const struct ovsrec_bridge *br_cfg,
+                       const struct ovsrec_port *port_cfg)
+{
+    const char *exclusive_port =
+        smap_get(&br_cfg->other_config, "exclusive-system-port");
+    if (!exclusive_port || !strcmp(exclusive_port, port_cfg->name)) {
+        return true;
+    }
+
+    for (size_t i = 0; i < port_cfg->n_interfaces; i++) {
+        const char *type = iface_get_type(port_cfg->interfaces[i], br_cfg);
+
+        if (!strcmp(type, "system")) {
+            return false;
+        }
+    }
+    return true;
+}
 
 static void
 bridge_init_ofproto(const struct ovsrec_open_vswitch *cfg)
@@ -383,6 +404,10 @@ bridge_init_ofproto(const struct ovsrec_open_vswitch *cfg)
             for (j = 0; j < br_cfg->n_ports; j++) {
                 struct ovsrec_port *port_cfg = br_cfg->ports[j];
                 int k;
+
+                if (!bridge_port_is_allowed(br_cfg, port_cfg)) {
+                    continue;
+                }
 
                 for (k = 0; k < port_cfg->n_interfaces; k++) {
                     struct ovsrec_interface *if_cfg = port_cfg->interfaces[k];
@@ -3822,10 +3847,16 @@ bridge_collect_wanted_ports(struct bridge *br,
     shash_init(wanted_ports);
 
     for (i = 0; i < br->cfg->n_ports; i++) {
-        const char *name = br->cfg->ports[i]->name;
-        if (!shash_add_once(wanted_ports, name, br->cfg->ports[i])) {
+        const struct ovsrec_port *port_cfg = br->cfg->ports[i];
+
+        if (!bridge_port_is_allowed(br->cfg, port_cfg)) {
+            for (size_t j = 0; j < port_cfg->n_interfaces; j++) {
+                iface_clear_db_record(port_cfg->interfaces[j],
+                                      "Excluded by exclusive-system-port");
+            }
+        } else if (!shash_add_once(wanted_ports, port_cfg->name, port_cfg)) {
             VLOG_WARN("bridge %s: %s specified twice as bridge port",
-                      br->name, name);
+                      br->name, port_cfg->name);
         }
     }
     if (bridge_get_controllers(br, NULL)
@@ -4941,7 +4972,7 @@ iface_set_ofport(const struct ovsrec_interface *if_cfg, ofp_port_t ofport)
  * This is appropriate when 'if_cfg''s interface cannot be created or is
  * otherwise invalid. */
 static void
-iface_clear_db_record(const struct ovsrec_interface *if_cfg, char *errp)
+iface_clear_db_record(const struct ovsrec_interface *if_cfg, const char *errp)
 {
     if (!ovsdb_idl_row_is_synthetic(&if_cfg->header_)) {
         iface_set_ofport(if_cfg, OFPP_NONE);

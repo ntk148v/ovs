@@ -1809,6 +1809,26 @@
         datapath ID.
       </column>
 
+      <column name="other_config" key="exclusive-system-port">
+        <p>
+          Name of the only port on this bridge allowed to contain a
+          <code>system</code> interface.  A bond whose member interfaces are
+          of type <code>system</code> is selected by its port name.
+        </p>
+        <p>
+          Other ports containing a <code>system</code> interface are excluded
+          from the datapath.  They remain in the database, with
+          <code>ofport</code> set to <code>-1</code> and an error on their
+          interfaces.  Ports containing only other interface types, such as
+          patch ports, are unaffected.
+        </p>
+        <p>
+          If the selected port is absent or unavailable, there is no fallback
+          to another system port.  By default this option is unset and all
+          configured ports are eligible.
+        </p>
+      </column>
+
       <column name="other_config" key="forward-bpdu"
               type='{"type": "boolean"}'>
 
